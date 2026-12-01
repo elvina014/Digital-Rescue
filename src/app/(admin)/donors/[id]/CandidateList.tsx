@@ -18,6 +18,8 @@ interface Props {
   canBook: boolean;
   candidates: CandidateRow[];
   categories: { id: string; name: string }[];
+  /** 적출 입고 기본값용 Donor 브랜드·모델명 (Phase 4.2) */
+  donorModel: { brand: string; model: string };
 }
 
 const STATUS_CLS: Record<string, string> = {
@@ -30,7 +32,7 @@ const STATUS_CLS: Record<string, string> = {
 const linkBtn = "text-xs underline disabled:opacity-50";
 
 /** 적출 후보 부품 목록 — 낙관적 갱신, 실패 시 되돌림 */
-export default function CandidateList({ donorId, donorAvailable, canBook, candidates, categories }: Props) {
+export default function CandidateList({ donorId, donorAvailable, canBook, candidates, categories, donorModel }: Props) {
   const list = useOptimisticList(candidates);
   const [open, setOpen] = useState<{ id: string; mode: "REQUEST" | "BOOK" } | null>(null);
 
@@ -112,6 +114,7 @@ export default function CandidateList({ donorId, donorAvailable, canBook, candid
                 <ExtractForm
                   candidate={c}
                   categories={categories}
+                  donorModel={donorModel}
                   mode={open.mode}
                   pending={list.pending}
                   onSubmit={(input) => submitInbound(c, open.mode, input)}

@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { deleteInventoryItem, adminInlineUpdateInventoryItem } from "@/app/actions/inventoryActions";
 import { ItemCondition, EmployeeRole } from "@/types";
+import DonorStockMatches from "./DonorStockMatches";
+import type { DonorPartRow, DonorSource } from "./donorSearch";
 
 // ─── 상수 ───
 
@@ -62,6 +64,9 @@ interface Props {
   items: InventoryItemRow[];
   transactions: TransactionRow[];
   currentEmployee: { id: string; name: string; role: EmployeeRole };
+  /** 적출 입고 품목의 출처 Donor (item id → Donor), 미적출 Donor 부품 — Phase 4.2 */
+  donorSources: Record<string, DonorSource>;
+  donorParts: DonorPartRow[];
 }
 
 // ─── 인라인 편집 셀 ───
@@ -128,7 +133,7 @@ function InlineEditCell({
 
 // ─── 메인 컴포넌트 ───
 
-export default function InventoryClient({ items: initialItems, transactions, currentEmployee }: Props) {
+export default function InventoryClient({ items: initialItems, transactions, currentEmployee, donorSources, donorParts }: Props) {
   const router = useRouter();
   const [items, setItems] = useState(initialItems);
   const [isPending, startTransition] = useTransition();
@@ -177,13 +182,14 @@ export default function InventoryClient({ items: initialItems, transactions, cur
           !catName.toLowerCase().includes(q) &&
           !specName.toLowerCase().includes(q) &&
           !prodName.toLowerCase().includes(q) &&
-          !capacity.toLowerCase().includes(q)
+          !capacity.toLowerCase().includes(q) &&
+          !(donorSources[item.id]?.text.includes(q) ?? false)
         )
           return false;
       }
       return true;
     });
-  }, [items, filterCondition, searchQuery]);
+  }, [items, filterCondition, searchQuery, donorSources]);
 
   // 필터 변경 시 페이지 리셋
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -320,7 +326,7 @@ export default function InventoryClient({ items: initialItems, transactions, cur
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <input
           type="text"
-          placeholder="카테고리, 사양, 제품, 용량 검색..."
+          placeholder="카테고리, 사양, 제품, 용량, 기기 모델명 검색..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 sm:w-64"
@@ -406,6 +412,14 @@ export default function InventoryClient({ items: initialItems, transactions, cur
                       <div className="font-mono text-xs font-normal text-gray-400">
                         <Link href={`/scan/${item.label_code}`} className="hover:text-blue-700 hover:underline">{item.label_code}</Link>
                         {item.storage_locations && ` · ${item.storage_locations.code}`}
+                        {donorSources[item.id] && (
+                          <>
+                            {" · 출처 "}
+                            <Link href={`/donors/${donorSources[item.id].donorId}`} className="text-amber-700 hover:underline">
+                              {donorSources[item.id].donorNo}
+                            </Link>
+                          </>
+                        )}
                       </div>
                     </td>
 
@@ -507,6 +521,8 @@ export default function InventoryClient({ items: initialItems, transactions, cur
           </div>
         )}
       </div>
+
+      <DonorStockMatches query={searchQuery} parts={donorParts} />
 
       {/* ─── 입출고 기록 ─── */}
       <div className="rounded-xl border border-gray-200 bg-white">

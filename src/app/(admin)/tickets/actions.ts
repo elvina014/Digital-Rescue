@@ -1939,7 +1939,7 @@ export async function getDisposalPendingTickets() {
   const { data } = await (supabase as any)
     .from("repair_tickets")
     .select(`
-      id, receipt_no, device_brand, device_model, tag_info, cancel_device_disposal, created_at,
+      id, receipt_no, device_type, device_brand, device_model, tag_info, cancel_device_disposal, created_at,
       customers ( name, phone ),
       employees:assignee_id ( name )
     `)

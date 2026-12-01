@@ -60,3 +60,54 @@ export interface CandidateRow {
 
 export const DONOR_EDIT_ROLES = ["ADMIN", "MANAGER"];
 export const DONOR_STAFF_ROLES = ["ADMIN", "MANAGER", "TECHNICIAN", "EXPERT_REPAIR"];
+
+/**
+ * 등록 시 체크박스로 고르는 적출 후보 (Phase 4.2). 메모리·저장장치는 보관 전 미리 적출하므로 제외.
+ * category: 미리 채울 재고 카테고리 이름 (없으면 null로 저장)
+ * ownModel: 부품 자체 번호가 있는 부품 → 적출 입고 시 사양·제품명·용량을 기기 모델로 채우지 않는다 (D7)
+ */
+export interface CandidatePreset {
+  key: string;
+  label: string;
+  hint?: string;
+  category: string;
+  color?: boolean;
+  ownModel?: boolean;
+}
+
+export const CANDIDATE_PRESETS: CandidatePreset[] = [
+  { key: "CASE_A", label: "케이스 A", hint: "상판 커버", category: "케이스", color: true },
+  { key: "CASE_B", label: "케이스 B", hint: "액정 베젤", category: "케이스", color: true },
+  { key: "CASE_C", label: "케이스 C", hint: "팜레스트", category: "케이스", color: true },
+  { key: "CASE_D", label: "케이스 D", hint: "하판", category: "케이스", color: true },
+  { key: "LCD", label: "액정", category: "액정", ownModel: true },
+  { key: "BOARD", label: "메인보드", category: "메인보드", ownModel: true },
+  { key: "BATTERY", label: "배터리", category: "배터리", ownModel: true },
+  { key: "KEYBOARD", label: "키보드", category: "노트북 키보드" },
+  { key: "TOUCHPAD", label: "터치패드", category: "기타" },
+  { key: "CPU_FAN", label: "CPU 팬", category: "기타" },
+  { key: "GPU_FAN", label: "GPU 팬", category: "기타" },
+];
+
+export const PRESET_COLOR_MAX = 20;
+
+/** 체크리스트 선택값: 프리셋 key + (케이스만) 색상 */
+export interface PickedPart {
+  key: string;
+  color: string;
+}
+
+/** 체크리스트를 보여 줄 기기 종류 (D5) */
+export const CHECKLIST_DEVICE_TYPE = "노트북";
+
+/** 후보 설명 = 프리셋 이름 (+ " · 색상") */
+export function presetDescription(p: CandidatePreset, color: string): string {
+  const c = p.color ? color.trim().slice(0, PRESET_COLOR_MAX) : "";
+  return c ? `${p.label} · ${c}` : p.label;
+}
+
+/** 자체 번호가 있는 부품인지 (액정·메인보드·배터리) — 후보 설명 또는 카테고리로 판정 */
+const OWN_MODEL_PRESETS = CANDIDATE_PRESETS.filter((p) => p.ownModel);
+export function isOwnModelPart(description: string, categoryName: string | null): boolean {
+  return OWN_MODEL_PRESETS.some((p) => description.trim().startsWith(p.label) || categoryName === p.category);
+}
