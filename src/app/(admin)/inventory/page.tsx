@@ -10,6 +10,7 @@ import MaterialReturnWidget from "@/components/common/MaterialReturnWidget";
 import ReturnMaterialInboundWidget from "@/components/common/ReturnMaterialInboundWidget";
 import RemovedPartInboundSection from "@/components/common/RemovedPartInboundSection";
 import DonorExtractRequestSection from "@/components/common/DonorExtractRequestSection";
+import { loadDonorSearchData } from "./donorSearch";
 
 const CAN_ACCESS: EmployeeRole[] = [EmployeeRole.ADMIN, EmployeeRole.MANAGER];
 
@@ -20,7 +21,7 @@ export default async function InventoryPage() {
 
   const supabase = await createClient();
 
-  const [{ data: items }, materialRequests, returnRequests, inboundReturnRequests, transactionsRes] = await Promise.all([
+  const [{ data: items }, materialRequests, returnRequests, inboundReturnRequests, transactionsRes, donorSearch] = await Promise.all([
     supabase
       .from("inventory_items")
       .select(
@@ -37,6 +38,7 @@ export default async function InventoryPage() {
     getCancelRequestedMaterials(),
     getPendingReturnMaterials(),
     getInventoryTransactions(200),
+    loadDonorSearchData(supabase),
   ]);
 
   const materialWidgetData = (materialRequests.data ?? []).map((r: Record<string, unknown>) => {
@@ -159,6 +161,8 @@ export default async function InventoryPage() {
         items={items ?? []}
         transactions={transactionRows}
         currentEmployee={{ id: employee.id, name: employee.name, role: employee.role }}
+        donorSources={donorSearch.sources}
+        donorParts={donorSearch.parts}
       />
     </div>
   );

@@ -7,8 +7,9 @@ import BoardPicker, { type PickedBoard } from "@/components/catalog/BoardPicker"
 import { Constants } from "@/types/supabase";
 import type { DeviceTypeValue } from "@/app/(admin)/catalog/actions";
 import type { LocationOption } from "@/app/(admin)/scan/LocationSelect";
+import DonorPartChecklist from "@/components/common/DonorPartChecklist";
 import { registerStoreDonorAction } from "../actions";
-import { OWNED_TEXT, PII_HINT } from "../labels";
+import { CHECKLIST_DEVICE_TYPE, OWNED_TEXT, PII_HINT, type PickedPart } from "../labels";
 
 const inputCls = "w-full rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none";
 const DEVICE_TYPES = Constants.public.Enums.device_type;
@@ -26,14 +27,23 @@ export default function StoreDonorForm({ locations }: { locations: LocationOptio
   const [model, setModel] = useState<PickedModel | null>(null);
   const [board, setBoard] = useState<PickedBoard | null>(null);
   const [owned, setOwned] = useState(false);
+  const [parts, setParts] = useState<PickedPart[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
   const set = (key: keyof typeof EMPTY) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
+  const isLaptop = form.deviceType === CHECKLIST_DEVICE_TYPE;
+
+  function setDeviceType(e: { target: { value: string } }) {
+    // 노트북이 아니면 체크리스트를 숨기고 선택을 비운다 (D5)
+    if (e.target.value !== CHECKLIST_DEVICE_TYPE) setParts([]);
+    set("deviceType")(e);
+  }
 
   function submit() {
     if (!form.deviceType) return setError("기기 종류를 선택해 주세요.");
     if (!form.brand.trim()) return setError("브랜드를 입력해 주세요.");
+    if (parts.length && !form.modelText.trim()) return setError("모델명을 입력해 주세요. 적출 부품을 모델명으로 찾을 때 사용합니다.");
     if (!form.acquisitionNote.trim()) return setError("취득 경위를 입력해 주세요.");
     if (!owned) return setError("회사 소유 기기임을 확인해 주세요.");
     setError(null);
@@ -45,9 +55,10 @@ export default function StoreDonorForm({ locations }: { locations: LocationOptio
         catalogVariantId: model?.variantId ?? null,
         catalogBoardId: board?.boardId ?? null,
         storageLocationId: form.storageLocationId || null,
+        parts: isLaptop ? parts : [],
       });
       if (res.error || !res.donorId) return setError(res.error ?? "등록에 실패했습니다.");
-      router.push(`/donors/${res.donorId}`);
+      router.push(`/donors/${res.donorId}${res.warning ? "?presetFailed=1" : ""}`);
     });
   }
 
@@ -56,7 +67,7 @@ export default function StoreDonorForm({ locations }: { locations: LocationOptio
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="block text-xs text-gray-600">
           기기 종류 <span className="text-red-500">*</span>
-          <select value={form.deviceType} onChange={set("deviceType")} className={inputCls}>
+          <select value={form.deviceType} onChange={setDeviceType} className={inputCls}>
             <option value="">선택하세요</option>
             {DEVICE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
@@ -66,7 +77,7 @@ export default function StoreDonorForm({ locations }: { locations: LocationOptio
           <input value={form.brand} maxLength={50} onChange={set("brand")} placeholder="예: Lenovo" className={inputCls} />
         </label>
         <label className="block text-xs text-gray-600">
-          모델명
+          모델명{parts.length > 0 && <span className="text-red-500"> *</span>}
           <input value={form.modelText} maxLength={150} onChange={set("modelText")} placeholder="예: 14ARH7" className={inputCls} />
         </label>
       </div>
@@ -103,6 +114,8 @@ export default function StoreDonorForm({ locations }: { locations: LocationOptio
         상태 메모
         <input value={form.conditionNote} onChange={set("conditionNote")} placeholder="예: 액정 정상, 보드 불량" className={inputCls} />
       </label>
+
+      {isLaptop && <DonorPartChecklist value={parts} onChange={setParts} />}
 
       <fieldset className="rounded-lg border border-amber-200 bg-amber-50 p-3">
         <legend className="px-1 text-xs font-semibold text-amber-900">회사 자산 정보</legend>

@@ -159,6 +159,7 @@ export default async function DashboardPage() {
     return {
       id: t.id as string,
       receipt_no: (t.receipt_no as string) ?? "",
+      device_type: (t.device_type as string) ?? "",
       device_brand: (t.device_brand as string) ?? "",
       device_model: (t.device_model as string | null) ?? null,
       tag_info: (t.tag_info as string | null) ?? null,

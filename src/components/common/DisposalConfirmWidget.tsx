@@ -8,6 +8,7 @@ import DonorConvertForm from "./DonorConvertForm";
 interface DisposalTicket {
   id: string;
   receipt_no: string;
+  device_type: string;
   device_brand: string;
   device_model: string | null;
   tag_info: string | null;
@@ -29,7 +30,7 @@ export default function DisposalConfirmWidget({ tickets: initialTickets }: Dispo
   const [hidden, setHidden] = useState<Set<string>>(new Set());
 
   const visible = tickets.filter((t) => !hidden.has(t.id));
-  if (visible.length === 0) return null;
+  if (visible.length === 0 && !error) return null;
 
   function hideRow(ticketId: string, hide: boolean) {
     setHidden((prev) => {
@@ -113,10 +114,12 @@ export default function DisposalConfirmWidget({ tickets: initialTickets }: Dispo
               {donorFormId === t.id && (
                 <DonorConvertForm
                   ticketId={t.id}
+                  deviceType={t.device_type}
                   brand={t.device_brand}
                   model={t.device_model}
                   tagInfo={t.tag_info}
                   onOptimistic={(hide) => hideRow(t.id, hide)}
+                  onWarning={setError}
                   onCancel={() => setDonorFormId(null)}
                 />
               )}

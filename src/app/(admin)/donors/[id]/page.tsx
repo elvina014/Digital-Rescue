@@ -8,10 +8,14 @@ import { DONOR_EDIT_ROLES, ORIGIN_LABEL, type CandidateRow } from "../labels";
 import DonorInfoForm from "./DonorInfoForm";
 import DonorPhotos from "./DonorPhotos";
 import CandidateList from "./CandidateList";
+import LocationSelect from "@/app/(admin)/scan/LocationSelect";
 
-export default async function DonorDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function DonorDetailPage({
+  params, searchParams,
+}: { params: Promise<{ id: string }>; searchParams: Promise<{ presetFailed?: string }> }) {
   const employee = await requireDonorPage();
   const { id } = await params;
+  const { presetFailed } = await searchParams;
   if (!toUuidOrNull(id)) notFound();
   const supabase = await createClient();
 
@@ -23,7 +27,8 @@ export default async function DonorDetailPage({ params }: { params: Promise<{ id
     .maybeSingle();
   if (!donor) notFound();
 
-  const [candidatesRes, photosRes, categoriesRes, ticketRes] = await Promise.all([
+  const canEdit = DONOR_EDIT_ROLES.includes(employee.role);
+  const [candidatesRes, photosRes, categoriesRes, ticketRes, locationsRes] = await Promise.all([
     supabase
       .from("donor_part_candidates")
       .select("*, part_specs ( part_type, name ), inventory_categories ( name )")
@@ -35,6 +40,10 @@ export default async function DonorDetailPage({ params }: { params: Promise<{ id
     // 매장 보관 Donor(Phase 4.1)는 원 접수건이 없다
     donor.source_ticket_id
       ? supabase.from("repair_tickets").select("receipt_no").eq("id", donor.source_ticket_id).maybeSingle()
+      : Promise.resolve({ data: null }),
+    // 보관 위치 변경은 관리자/팀장 (set_storage_location) — Phase 4.2 D6-a
+    canEdit
+      ? supabase.from("storage_locations").select("id, code, description").eq("is_active", true).order("code")
       : Promise.resolve({ data: null }),
   ]);
 
@@ -58,7 +67,6 @@ export default async function DonorDetailPage({ params }: { params: Promise<{ id
   const model = donor.catalog_models as unknown as { name: string; catalog_brands: { name: string } | null } | null;
   const variant = donor.catalog_variants as unknown as { name: string } | null;
   const board = donor.catalog_boards as unknown as { board_number: string } | null;
-  const canEdit = DONOR_EDIT_ROLES.includes(employee.role);
   const location = (donor.storage_locations as unknown as { code: string } | null)?.code ?? null;
   const isStore = donor.origin === "STORE_STOCK";
 
@@ -83,13 +91,23 @@ export default async function DonorDetailPage({ params }: { params: Promise<{ id
         </p>
         <p className="mt-1 text-xs text-gray-500">
           라벨 <Link href={`/scan/${donor.donor_no}`} className="font-mono text-blue-700 hover:underline">{donor.donor_no}</Link>
-          {" "}· 보관 위치 <span className="font-mono">{location ?? "미지정"}</span>
+          {!canEdit && <>{" "}· 보관 위치 <span className="font-mono">{location ?? "미지정"}</span></>}
           {canEdit && (
             <>
               {" "}· <Link href={`/labels/print?c=${donor.donor_no}`} className="text-blue-700 hover:underline">라벨 인쇄</Link>
             </>
           )}
         </p>
+        {canEdit && (
+          <div className="mt-2">
+            <LocationSelect kind="DONOR" targetId={donor.id} current={location} options={locationsRes.data ?? []} />
+          </div>
+        )}
+        {presetFailed && (
+          <p className="mt-2 rounded bg-red-50 p-2 text-xs text-red-700">
+            Donor는 등록되었지만 적출 후보 부품 저장에 실패했습니다. 아래에서 직접 추가해 주세요.
+          </p>
+        )}
       </div>
 
       <DonorInfoForm
@@ -120,6 +138,7 @@ export default async function DonorDetailPage({ params }: { params: Promise<{ id
         canBook={canEdit}
         candidates={candidates}
         categories={categoriesRes.data ?? []}
+        donorModel={{ brand: donor.brand, model: donor.model_text || model?.name || "" }}
       />
     </div>
   );

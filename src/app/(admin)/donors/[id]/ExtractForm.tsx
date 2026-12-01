@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { CandidateRow, InboundInput } from "../labels";
+import { isOwnModelPart, type CandidateRow, type InboundInput } from "../labels";
 
 const inputCls = "rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none";
 
@@ -13,16 +13,21 @@ interface Props {
   pending: boolean;
   onSubmit: (input: InboundInput) => Promise<boolean>;
   onCancel: () => void;
+  /** Donor 브랜드·모델명 — 자체 번호가 없는 부품의 입고 기본값 (Phase 4.2 D7) */
+  donorModel: { brand: string; model: string };
+}
+
+/** 저장된 입고 값이 없으면: 자체 번호 부품은 빈칸, 그 밖은 브랜드 / 모델명 / 후보 설명 */
+function initialInbound(c: CandidateRow, donor: { brand: string; model: string }): InboundInput {
+  const base = { categoryId: c.category_id, returnSpec: c.return_spec ?? "", returnName: c.return_name ?? "", returnCapacity: c.return_capacity ?? "" };
+  if (c.return_spec || c.return_name || !donor.model.trim() || isOwnModelPart(c.description, c.categoryName)) return base;
+  return { ...base, returnSpec: donor.brand.trim(), returnName: donor.model.trim(), returnCapacity: c.description.trim().slice(0, 50) };
 }
 
 /** 적출 입고 분류 입력 — 기존 적출품 등록과 같은 카테고리/사양/제품명/용량 (재고 반영은 관리자/팀장 승인 시) */
-export default function ExtractForm({ candidate, categories, mode, pending, onSubmit, onCancel }: Props) {
-  const [form, setForm] = useState<InboundInput>({
-    categoryId: candidate.category_id,
-    returnSpec: candidate.return_spec ?? "",
-    returnName: candidate.return_name ?? "",
-    returnCapacity: candidate.return_capacity ?? "",
-  });
+export default function ExtractForm({ candidate, categories, mode, pending, onSubmit, onCancel, donorModel }: Props) {
+  const [form, setForm] = useState<InboundInput>(() => initialInbound(candidate, donorModel));
+  const ownModel = isOwnModelPart(candidate.description, candidate.categoryName);
   const [warning, setWarning] = useState<string | null>(null);
 
   async function submit() {
@@ -63,6 +68,11 @@ export default function ExtractForm({ candidate, categories, mode, pending, onSu
           className={`w-28 ${inputCls}`}
         />
       </div>
+      <p className="text-xs text-gray-500">
+        {ownModel
+          ? "액정·배터리·메인보드는 부품 자체 모델명(예: LP140WF9-SPM1)을 입력하세요. 재고 검색에서는 출처 Donor의 모델명으로도 찾을 수 있습니다."
+          : "기본값은 Donor의 브랜드 / 모델명 / 부품입니다. 재고 검색에서 모델명으로 찾을 수 있습니다."}
+      </p>
       {warning && <p className="text-xs text-red-600">{warning}</p>}
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onCancel} className="rounded-lg px-3 py-1.5 text-xs text-gray-600 hover:bg-white">닫기</button>

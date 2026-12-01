@@ -2,38 +2,47 @@
 
 import { useState, useTransition } from "react";
 import { convertToDonorAction } from "@/app/(admin)/donors/actions";
-import { CONSENT_TEXT, PII_HINT } from "@/app/(admin)/donors/labels";
+import { CHECKLIST_DEVICE_TYPE, CONSENT_TEXT, PII_HINT, type PickedPart } from "@/app/(admin)/donors/labels";
+import DonorPartChecklist from "./DonorPartChecklist";
 
 interface Props {
   ticketId: string;
+  deviceType: string;
   brand: string;
   model: string | null;
   tagInfo: string | null;
   /** 성공 직전에 목록에서 행을 숨기고(낙관적), 실패하면 되돌린다 */
   onOptimistic: (hidden: boolean) => void;
   onCancel: () => void;
+  /** 전환은 됐지만 후보 저장이 실패했을 때 (행이 숨겨지므로 위젯에 표시) */
+  onWarning: (text: string) => void;
 }
 
 const inputCls = "w-full rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none";
 
 /** 폐기 확인 대기 행의 "Donor로 전환" 폼 — 소유권 포기 동의 확인 체크가 있어야 제출된다 (Q6) */
-export default function DonorConvertForm({ ticketId, brand, model, tagInfo, onOptimistic, onCancel }: Props) {
+export default function DonorConvertForm({ ticketId, deviceType, brand, model, tagInfo, onOptimistic, onCancel, onWarning }: Props) {
   const [form, setForm] = useState({
     brand, modelText: model ?? "", tagInfo: tagInfo ?? "", conditionNote: "", storageNote: "", consent: false,
   });
+  const [parts, setParts] = useState<PickedPart[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const isLaptop = deviceType === CHECKLIST_DEVICE_TYPE;
   const [isPending, startTransition] = useTransition();
 
   function submit() {
     if (!form.consent) return setError("고객의 소유권 포기(폐기 위임) 동의를 확인해 주세요.");
     if (!form.brand.trim()) return setError("브랜드를 입력해 주세요.");
+    if (parts.length && !form.modelText.trim()) return setError("모델명을 입력해 주세요. 적출 부품을 모델명으로 찾을 때 사용합니다.");
     setError(null);
     startTransition(async () => {
       onOptimistic(true);
-      const res = await convertToDonorAction(ticketId, form);
+      const res = await convertToDonorAction(ticketId, { ...form, parts: isLaptop ? parts : [] });
       if (res.error) {
         onOptimistic(false);
         setError(res.error);
+      } else if (res.warning) {
+        onWarning(`${res.donorNo}: ${res.warning}`);
       }
     });
   }
@@ -54,6 +63,7 @@ export default function DonorConvertForm({ ticketId, brand, model, tagInfo, onOp
         {field("tagInfo", "태그/라벨", 150)}
       </div>
       <p className="text-xs text-gray-500">{PII_HINT}</p>
+      {isLaptop && <DonorPartChecklist value={parts} onChange={setParts} />}
       <div className="grid gap-2 sm:grid-cols-2">
         {field("conditionNote", "상태 메모 (예: 힌지 파손, 메인보드 정상)", 500)}
         {field("storageNote", "보관 위치 (예: DONOR 선반 1)", 100)}

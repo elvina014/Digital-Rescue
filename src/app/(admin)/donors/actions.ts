@@ -5,7 +5,7 @@ import sharp from "sharp";
 import { createClient } from "@/utils/supabase/server";
 import { getCurrentEmployee } from "@/lib/auth";
 import { catalogErrorMessage, toUuidOrNull } from "@/lib/catalogErrors";
-import type { InboundInput } from "./labels";
+import { CANDIDATE_PRESETS, presetDescription, type InboundInput, type PickedPart } from "./labels";
 import type { DeviceTypeValue } from "@/app/(admin)/catalog/actions";
 
 /**
@@ -37,6 +37,41 @@ function done(donorId: string | null, error: { code?: string; message?: string }
   return { success: true };
 }
 
+const PRESET_WARNING = "Donor는 등록되었지만 적출 후보 부품 저장에 실패했습니다. 상세 페이지에서 직접 추가해 주세요.";
+const MODEL_REQUIRED = "모델명을 입력해 주세요. 적출 부품을 모델명으로 찾을 때 사용합니다.";
+
+/**
+ * 등록 직후 체크리스트로 고른 부품을 적출 후보로 만든다 (Phase 4.2).
+ * 배열 INSERT 한 문장 → 전부 저장되거나 전부 실패. 실패해도 Donor 등록은 유지되고 경고 문구를 돌려준다.
+ */
+async function insertPresetCandidates(
+  supabase: Awaited<ReturnType<typeof createClient>>, donorId: string, parts: PickedPart[]
+): Promise<string | undefined> {
+  const seen = new Set<string>();
+  const picked = parts.flatMap((part) => {
+    const preset = CANDIDATE_PRESETS.find((p) => p.key === part.key);
+    if (!preset || seen.has(preset.key)) return [];
+    seen.add(preset.key);
+    return [{ preset, color: part.color ?? "" }];
+  });
+  if (!picked.length) return undefined;
+
+  const { data: categories } = await supabase
+    .from("inventory_categories").select("id, name").in("name", [...new Set(picked.map((p) => p.preset.category))]);
+  const categoryId = new Map((categories ?? []).map((c) => [c.name, c.id]));
+  const { error } = await supabase.from("donor_part_candidates").insert(
+    picked.map(({ preset, color }) => ({
+      donor_id: donorId,
+      description: presetDescription(preset, color),
+      quantity: 1,
+      condition_estimate: "UNTESTED",
+      status: "AVAILABLE",
+      category_id: categoryId.get(preset.category) ?? null,
+    }))
+  );
+  return error ? PRESET_WARNING : undefined;
+}
+
 function inboundError(i: InboundInput): string | null {
   if (!toUuidOrNull(i.categoryId) || !i.returnSpec.trim() || !i.returnName.trim()) return "카테고리·사양·제품명을 입력해 주세요.";
   if (i.returnSpec.trim() === "외주") return "외주 항목으로는 입고할 수 없습니다.";
@@ -47,13 +82,14 @@ function inboundError(i: InboundInput): string | null {
 // ----- 폐기 확인 대기 → Donor 전환 (관리자/팀장) -----
 export async function convertToDonorAction(
   ticketId: string,
-  input: { consent: boolean; brand: string; modelText: string; tagInfo: string; conditionNote: string; storageNote: string }
-): Promise<Result & { donorId?: string; donorNo?: string }> {
+  input: { consent: boolean; brand: string; modelText: string; tagInfo: string; conditionNote: string; storageNote: string; parts: PickedPart[] }
+): Promise<Result & { donorId?: string; donorNo?: string; warning?: string }> {
   const s = await session();
   if ("error" in s) return s;
   if (!toUuidOrNull(ticketId)) return { error: "접수건을 찾을 수 없습니다." };
   if (!input.consent) return { error: "고객의 소유권 포기(폐기 위임) 동의 확인이 필요합니다." };
   if (!input.brand.trim()) return { error: "브랜드를 입력해 주세요." };
+  if (input.parts.length && !input.modelText.trim()) return { error: MODEL_REQUIRED };
 
   const { data, error } = await s.supabase.rpc("donor_convert_from_ticket", {
     p_ticket_id: ticketId,
@@ -66,10 +102,11 @@ export async function convertToDonorAction(
   });
   if (error) return { error: catalogErrorMessage(error) };
   const res = data as { donor_id: string; donor_no: string };
+  const warning = await insertPresetCandidates(s.supabase, res.donor_id, input.parts);
   revalidatePath("/dashboard");
   revalidatePath(`/tickets/${ticketId}`);
   revalidatePath("/donors");
-  return { success: true, donorId: res.donor_id, donorNo: res.donor_no };
+  return { success: true, donorId: res.donor_id, donorNo: res.donor_no, warning };
 }
 
 // ----- 매장 보관 기기 → Donor 등록, 접수 없음 (관리자/팀장, Phase 4.1) -----
@@ -88,6 +125,8 @@ export interface StoreDonorInput {
   acquisitionNote: string;
   acquiredOn: string;
   acquisitionCost: string;
+  /** 체크리스트로 고른 적출 후보 (Phase 4.2) */
+  parts: PickedPart[];
 }
 
 /** 취득가 입력값 → 정수 원. 빈 값은 null, 잘못된 값은 "invalid" */
@@ -99,13 +138,14 @@ function parseCost(v: string): number | null | "invalid" {
   return Number.isSafeInteger(n) && n <= 2147483647 ? n : "invalid";
 }
 
-export async function registerStoreDonorAction(input: StoreDonorInput): Promise<Result & { donorId?: string; donorNo?: string }> {
+export async function registerStoreDonorAction(input: StoreDonorInput): Promise<Result & { donorId?: string; donorNo?: string; warning?: string }> {
   const s = await session();
   if ("error" in s) return s;
   if (!input.owned) return { error: "회사 소유 기기임을 확인해 주세요." };
   if (!input.deviceType) return { error: "기기 종류를 선택해 주세요." };
   if (!input.brand.trim()) return { error: "브랜드를 입력해 주세요." };
   if (!input.acquisitionNote.trim()) return { error: "취득 경위를 입력해 주세요." };
+  if (input.parts.length && !input.modelText.trim()) return { error: MODEL_REQUIRED };
   const cost = parseCost(input.acquisitionCost);
   if (cost === "invalid") return { error: "취득가는 0원 이상의 숫자로 입력해 주세요." };
   if (input.acquiredOn && !/^\d{4}-\d{2}-\d{2}$/.test(input.acquiredOn)) return { error: "취득일 형식이 올바르지 않습니다." };
@@ -128,9 +168,10 @@ export async function registerStoreDonorAction(input: StoreDonorInput): Promise<
   });
   if (error) return { error: catalogErrorMessage(error) };
   const res = data as { donor_id: string; donor_no: string };
+  const warning = await insertPresetCandidates(s.supabase, res.donor_id, input.parts);
   revalidatePath("/donors");
   revalidatePath("/labels");
-  return { success: true, donorId: res.donor_id, donorNo: res.donor_no };
+  return { success: true, donorId: res.donor_id, donorNo: res.donor_no, warning };
 }
 
 // ----- Donor 정보 (관리자/팀장) -----

@@ -250,6 +250,17 @@ creates a normal `inventory_items` row + INBOUND transaction.
 
 ---
 
+## Phase 4.2 — Donor part checklist + model-name inventory search ✅ local (report: `phases/phase-4.2-report.md`; app-only, no migration)
+
+**Scope** (plan `phases/phase-4.2-plan.md` rev.2, APPROVED 2026-12-01)
+- Both Donor registration forms (store device, ticket conversion; laptops only): checklist of 11 parts
+  (케이스 A–D with colour, 액정, 메인보드, 배터리, 키보드, 터치패드, CPU 팬, GPU 팬), all / none buttons → candidates in one insert.
+- Extraction form defaults to `브랜드 / 모델명 / 부품` for parts without their own part number.
+- 재고 관리 search also matches the source Donor's model and lists un-extracted Donor parts in a separate section.
+- Donor detail: storage location can be changed (existing `set_storage_location`).
+
+---
+
 ## Phase 5 — Search & intake pre-check ✅ local (report: `phases/phase-5-report.md`; production deploy pending)
 
 **Scope**
